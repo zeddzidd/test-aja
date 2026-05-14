@@ -20,6 +20,7 @@ function StatusLelangContent() {
   const [selectedItem, setSelectedItem] = useState(null);
   const [activeModalImage, setActiveModalImage] = useState('/assets/placeholder.png');
   const [modalBids, setModalBids] = useState([]);
+  const [modalTrx, setModalTrx] = useState(null);
 
   // --- 2. STATE DATA UTAMA ---
   const [currentUser, setCurrentUser] = useState(null);
@@ -98,55 +99,53 @@ function StatusLelangContent() {
               fetchedData = extractUniqueProducts(favs);
               break;
             case 'Sedang Diikuti':
-              // FIX B-08: Ambil semua bid user, filter waktu di JS untuk akurasi
               const { data: activeBids } = await supabase.from('bids').select('products(*)').eq('bidder_id', currentUser.id);
               fetchedData = extractUniqueProducts(activeBids).filter(p => p && new Date(p.waktu_selesai) > new Date());
               break;
             case 'Menang Lelang':
-              const { data: wins } = await supabase.from('transactions').select('products(*)').eq('winner_id', currentUser.id).in('status_transaksi', ['menunggu_pembayaran', 'diproses']);
-              fetchedData = extractUniqueProducts(wins);
-              break;
-            case 'Kalah Lelang':
-              // FIX B-08: Ambil semua bid user, filter waktu_selesai sudah lewat di JS
-              const { data: lostBids } = await supabase.from('bids').select('products(*)').eq('bidder_id', currentUser.id).eq('is_winning_bid', false);
-              fetchedData = extractUniqueProducts(lostBids).filter(p => p && new Date(p.waktu_selesai) < new Date());
+              // Cari produk di mana user menang bid
+              const { data: winningBids } = await supabase.from('bids').select('products(*)').eq('bidder_id', currentUser.id).eq('is_winning_bid', true);
+              fetchedData = extractUniqueProducts(winningBids);
               break;
             case 'Dikirim':
             case 'Selesai':
             case 'Dibatalkan':
-              const { data: trxStatus } = await supabase.from('transactions').select('products(*)').eq('winner_id', currentUser.id).eq('status_transaksi', activeTab.toLowerCase());
-              fetchedData = extractUniqueProducts(trxStatus);
+              // Cari di tabel transactions
+              const { data: trxs } = await supabase.from('transactions').select('products(*)').eq('winner_id', currentUser.id).eq('status_transaksi', activeTab === 'Dikirim' ? 'dikirim' : activeTab.toLowerCase());
+              fetchedData = extractUniqueProducts(trxs);
               break;
             case 'Semua':
             default:
-              const { data: allInteractions } = await supabase.from('bids').select('products(*)').eq('bidder_id', currentUser.id);
-              fetchedData = extractUniqueProducts(allInteractions);
+              const { data: allBids } = await supabase.from('bids').select('products(*)').eq('bidder_id', currentUser.id);
+              fetchedData = extractUniqueProducts(allBids);
               break;
           }
         } else {
           // LOGIKA PENJUAL
-          let query = supabase.from('products').select('*').eq('seller_id', currentUser.id);
-
           switch (activeTab) {
-            case 'Menunggu':
-              query = query.eq('status', 'menunggu');
+            case 'Selesai':
+              // Penjual ingin melihat barang yang sudah laku / waktunya habis
+              const { data: soldProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id).lt('waktu_selesai', now);
+              fetchedData = soldProds || [];
               break;
             case 'Aktif':
-              query = query.eq('status', 'aktif').gt('waktu_selesai', now);
+              const { data: actProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id).eq('status', 'aktif').gt('waktu_selesai', now);
+              fetchedData = actProds || [];
               break;
-            case 'Selesai':
-              query = query.lt('waktu_selesai', now);
+            case 'Menunggu':
+              const { data: waitProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id).eq('status', 'menunggu');
+              fetchedData = waitProds || [];
               break;
             case 'Dibatalkan':
-              query = query.eq('status', 'dibatalkan');
+              const { data: cancelProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id).eq('status', 'dibatalkan');
+              fetchedData = cancelProds || [];
               break;
             case 'Semua':
-            default: break;
+            default:
+              const { data: allSellerProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id);
+              fetchedData = allSellerProds || [];
+              break;
           }
-
-          const { data, error } = await query.order('created_at', { ascending: false });
-          if (error) throw error;
-          fetchedData = data || [];
         }
 
         // Terapkan Local Search Filter
@@ -189,6 +188,10 @@ function StatusLelangContent() {
 
     const { data: bidsData } = await supabase.from('bids').select('*, profiles(username)').eq('product_id', item.id).order('amount', { ascending: false });
     setModalBids(bidsData || []);
+
+    // Ambil data transaksi jika ada
+    const { data: trxData } = await supabase.from('transactions').select('*').eq('product_id', item.id).maybeSingle();
+    setModalTrx(trxData);
   };
 
   // --- TIMER STATE UNTUK REAL-TIME COUNTDOWN ---
@@ -362,7 +365,15 @@ function StatusLelangContent() {
                   color: (activeTab === 'Menang Lelang' || activeTab === 'Selesai') ? '#059669' : (activeTab === 'Kalah Lelang' || activeTab === 'Dibatalkan' ? '#DC2626' : 'var(--primary)'),
                   padding: '0.5rem 1.25rem', borderRadius: '20px', fontWeight: 700, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem'
                 }}>
-                  {activeTab === 'Semua' ? 'Aktif' : activeTab}
+                  {(() => {
+                    if (activeRole === 'penjual') {
+                      if (item.status === 'dibatalkan') return 'Dibatalkan';
+                      if (item.status === 'menunggu') return 'Menunggu';
+                      if (new Date(item.waktu_selesai) < now) return 'Selesai';
+                      return 'Aktif';
+                    }
+                    return activeTab === 'Semua' ? 'Aktif' : activeTab;
+                  })()}
                 </span>
               </div>
             </div>
@@ -485,6 +496,29 @@ function StatusLelangContent() {
                     {calculateTimeLeft(selectedItem.waktu_selesai)}
                   </div>
                 </div>
+
+                {/* --- SEKSI LOGISTIK / PENGIRIMAN --- */}
+                {modalTrx && (
+                  <div className="info-lelang-section" style={{ marginTop: '1.5rem', borderTop: '2px dashed #E5E7EB', paddingTop: '1rem' }}>
+                    <h4 style={{ color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <i className="ph-fill ph-truck"></i> Informasi Pengiriman
+                    </h4>
+                    <div className="info-row"><span className="label">Status</span><span className="value" style={{ textTransform: 'capitalize', fontWeight: 700, color: '#059669' }}>{modalTrx.status_transaksi?.replace('_', ' ')}</span></div>
+                    {modalTrx.nomor_resi && (
+                      <div className="info-row"><span className="label">Nomor Resi</span><span className="value" style={{ color: 'var(--primary)', fontWeight: 800 }}>{modalTrx.nomor_resi}</span></div>
+                    )}
+                    {modalTrx.kurir && (
+                      <div className="info-row"><span className="label">Kurir</span><span className="value">{modalTrx.kurir}</span></div>
+                    )}
+                    {modalTrx.alamat_lengkap && (
+                      <div className="info-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.2rem' }}>
+                        <span className="label">Alamat Tujuan:</span>
+                        <span className="value" style={{ fontSize: '0.8rem', lineHeight: 1.4 }}>{modalTrx.recipient_name} | {modalTrx.alamat_lengkap}, {modalTrx.kota}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
 
                 <div style={{ display: 'flex', gap: '1rem', flexDirection: 'column' }}>
                   <button className="btn-primary-full" onClick={() => router.push(`/jelajahi/${selectedItem.id}?from=status-lelang`)}>

@@ -211,3 +211,77 @@ export async function fetchProductBids(productId, limit = 50) {
     return [];
   }
 }
+/**
+ * Generate a unique receipt number for the platform
+ * @returns {string} Unique receipt number
+ */
+export function generateResi() {
+  const date = new Date();
+  const timestamp = date.getTime().toString().slice(-8);
+  const random = Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `LEL-${timestamp}${random}`;
+}
+
+/**
+ * Fetch transaction detail for a product
+ * @param {string} productId - Product ID
+ * @returns {Promise<Object>} Transaction data
+ */
+export async function fetchTransaction(productId) {
+  try {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('product_id', productId)
+      .maybeSingle();
+
+    if (error) throw error;
+    return data;
+  } catch (err) {
+    console.error('Error in fetchTransaction:', err.message);
+    return null;
+  }
+}
+
+/**
+ * Create or Update Transaction (UPSERT)
+ * @param {Object} data - Transaction data
+ * @returns {Promise<Object>} Result
+ */
+export async function upsertTransaction(data) {
+  try {
+    const { data: result, error } = await supabase
+      .from('transactions')
+      .upsert(data, { onConflict: 'product_id' })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return result;
+  } catch (err) {
+    console.error('Error in upsertTransaction:', err.message);
+    return null;
+  }
+}
+
+/**
+ * Update transaction status and optionally add resi
+ * @param {string} trxId - Transaction ID
+ * @param {Object} updates - Update data (status_transaksi, nomor_resi, etc)
+ * @returns {Promise<boolean>} Success status
+ */
+export async function updateTransactionStatus(trxId, updates) {
+  try {
+    const { error } = await supabase
+      .from('transactions')
+      .update({ ...updates, updated_at: new Date().toISOString() })
+      .eq('id', trxId);
+
+    if (error) throw error;
+    return true;
+  } catch (err) {
+    console.error('Error in updateTransactionStatus:', err.message);
+    return false;
+  }
+}
+
