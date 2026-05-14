@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../../src/lib/supabase';
-import { supabase } from '../../src/lib/supabase';
 
 function StatusLelangContent() {
   const router = useRouter();
