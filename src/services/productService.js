@@ -136,7 +136,6 @@ export async function fetchProductDetail(productId) {
         created_at
       `)
       .eq('id', productId)
-      .eq('status', 'aktif')
       .filter('deleted_at', 'is', null)
       .single();
 
@@ -211,6 +210,7 @@ export async function fetchProductBids(productId, limit = 50) {
     return [];
   }
 }
+
 /**
  * Generate a unique receipt number for the platform
  * @returns {string} Unique receipt number
@@ -284,4 +284,3 @@ export async function updateTransactionStatus(trxId, updates) {
     return false;
   }
 }
-

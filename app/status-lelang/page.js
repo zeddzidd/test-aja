@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../../src/lib/supabase';
-import { fetchProductBids } from '../../src/services/productService';
+import { supabase } from '../../src/lib/supabase';
 
 function StatusLelangContent() {
   const router = useRouter();
@@ -56,6 +56,14 @@ function StatusLelangContent() {
     };
     getUser();
   }, [activeRole]);
+
+  // SYNC TAB FROM URL
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
 
   // DEBOUNCE SEARCH
   useEffect(() => {
@@ -133,8 +141,14 @@ function StatusLelangContent() {
               fetchedData = actProds || [];
               break;
             case 'Menunggu':
+              // 1. Produk yang menunggu persetujuan admin
               const { data: waitProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id).eq('status', 'menunggu');
-              fetchedData = waitProds || [];
+              
+              // 2. Produk yang sudah selesai tapi transaksinya menunggu pembayaran/alamat
+              const { data: pendingTrxs } = await supabase.from('transactions').select('products(*)').eq('status_transaksi', 'menunggu_pembayaran');
+              const pendingProds = extractUniqueProducts(pendingTrxs).filter(p => p.seller_id === currentUser.id);
+
+              fetchedData = [...(waitProds || []), ...pendingProds];
               break;
             case 'Dibatalkan':
               const { data: cancelProds } = await supabase.from('products').select('*').eq('seller_id', currentUser.id).eq('status', 'dibatalkan');
@@ -150,12 +164,15 @@ function StatusLelangContent() {
 
         // Terapkan Local Search Filter
         if (searchQuery) {
-          fetchedData = fetchedData.filter(item => item && item.nama_produk && item.nama_produk.toLowerCase().includes(searchQuery));
+          fetchedData = fetchedData.filter(item => {
+            const nama = item?.nama_produk?.toLowerCase() || '';
+            return nama.includes(searchQuery);
+          });
         }
 
         setItems(fetchedData);
       } catch (error) {
-        console.error("Gagal menarik data:", error);
+        console.error("Gagal menarik data lelang:", error);
       }
       setLoading(false);
     };
@@ -503,7 +520,7 @@ function StatusLelangContent() {
                     <h4 style={{ color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <i className="ph-fill ph-truck"></i> Informasi Pengiriman
                     </h4>
-                    <div className="info-row"><span className="label">Status</span><span className="value" style={{ textTransform: 'capitalize', fontWeight: 700, color: '#059669' }}>{modalTrx.status_transaksi?.replace('_', ' ')}</span></div>
+                    <div className="info-row"><span className="label">Status</span><span className="value" style={{ textTransform: 'capitalize', fontWeight: 700, color: '#059669' }}>{(modalTrx.status_transaksi || '').replace('_', ' ')}</span></div>
                     {modalTrx.nomor_resi && (
                       <div className="info-row"><span className="label">Nomor Resi</span><span className="value" style={{ color: 'var(--primary)', fontWeight: 800 }}>{modalTrx.nomor_resi}</span></div>
                     )}
